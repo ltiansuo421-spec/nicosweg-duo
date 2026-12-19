@@ -1,0 +1,30 @@
+{
+  "name": "NicoDuo · DW Learn German",
+  "short_name": "NicoDuo",
+  "description": "Duolingo-style mobile German learning shell for DW Learn German (Nicos Weg) with bilingual EN/ZH UI and streak reminder widgets.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FFFFFF",
+  "theme_color": "#58CC02",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Daily German Practice",
+      "short_name": "Practice",
+      "url": "/?action=quick-start"
+    },
+    {
+      "name": "Streak Reminder Widgets",
+      "short_name": "Widgets",
+      "url": "/?tab=widget"
+    }
+  ]
+}

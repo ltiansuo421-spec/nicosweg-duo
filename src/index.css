@@ -1,0 +1,131 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --duo-green: #58cc02;
+    --duo-green-dark: #46a302;
+    --duo-green-light: #d7ffb8;
+    --duo-blue: #1cb0f6;
+    --duo-blue-dark: #1899d6;
+    --duo-orange: #ff9600;
+    --duo-orange-dark: #e58000;
+    --duo-red: #ff4b4b;
+    --duo-red-dark: #ea2b2b;
+    --duo-yellow: #ffc800;
+    --duo-yellow-dark: #e5b400;
+    --duo-purple: #ce82ff;
+    --duo-purple-dark: #a560e8;
+    --duo-border: #e5e5e5;
+    --duo-ink: #3c3c3c;
+    --duo-muted: #777777;
+  }
+
+  body {
+    font-family: 'Nunito', 'Noto Sans SC', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    overscroll-behavior-y: none;
+  }
+}
+
+/* Tactile Duolingo 3D button physics */
+.duo-btn {
+  transition: transform 90ms ease, box-shadow 90ms ease, filter 120ms ease;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.duo-btn:active:not(:disabled) {
+  transform: translateY(3px);
+}
+
+.duo-btn-green {
+  background: #58cc02;
+  color: #ffffff;
+  box-shadow: 0 4px 0 #46a302;
+}
+.duo-btn-green:active:not(:disabled) {
+  box-shadow: 0 1px 0 #46a302;
+}
+
+.duo-btn-blue {
+  background: #1cb0f6;
+  color: #ffffff;
+  box-shadow: 0 4px 0 #1899d6;
+}
+.duo-btn-blue:active:not(:disabled) {
+  box-shadow: 0 1px 0 #1899d6;
+}
+
+.duo-btn-orange {
+  background: #ff9600;
+  color: #ffffff;
+  box-shadow: 0 4px 0 #d97706;
+}
+.duo-btn-orange:active:not(:disabled) {
+  box-shadow: 0 1px 0 #d97706;
+}
+
+.duo-btn-red {
+  background: #ff4b4b;
+  color: #ffffff;
+  box-shadow: 0 4px 0 #ea2b2b;
+}
+.duo-btn-red:active:not(:disabled) {
+  box-shadow: 0 1px 0 #ea2b2b;
+}
+
+.duo-btn-white {
+  background: #ffffff;
+  color: #4b4b4b;
+  border: 2px solid #e5e5e5;
+  box-shadow: 0 4px 0 #e5e5e5;
+}
+.duo-btn-white:active:not(:disabled) {
+  box-shadow: 0 1px 0 #e5e5e5;
+}
+
+.duo-card {
+  background: #ffffff;
+  border: 2px solid #e5e5e5;
+  border-radius: 20px;
+}
+
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes flamePulse {
+  0%, 100% { transform: scale(1) rotate(-2deg); }
+  50% { transform: scale(1.08) rotate(2deg); }
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+
+.animate-float-slow {
+  animation: floatSlow 2.6s ease-in-out infinite;
+}
+
+.animate-flame {
+  animation: flamePulse 1.8s ease-in-out infinite;
+}
+
+.animate-shake {
+  animation: shake 0.36s ease-in-out;
+}
+
+/* Hide scrollbar on mobile shell while keeping touch scroll smooth */
+.no-scrollbar::-webkit-scrollbar {
+  width: 0px;
+  height: 0px;
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
