@@ -8,8 +8,9 @@ import {
   isAnswerCorrect,
 } from './streak';
 import { createInitialProgress } from './storage';
-import { getCourseDisplay } from './i18n';
+import { getCourseDisplay, localizeParserFallbackText } from './i18n';
 import { FALLBACK_DW_COURSES } from './dwApi';
+import { gradeQuestion } from './exerciseGrader';
 
 describe('streak & exercise logic', () => {
   it('computes urgency states accurately across time of day and protection states', () => {
@@ -130,5 +131,22 @@ describe('streak & exercise logic', () => {
     const abcCourse = FALLBACK_DW_COURSES.find((c) => c.id === 'abc')!;
     expect(getCourseDisplay(abcCourse, 'en').title).toBe('ABC German Alphabet');
     expect(getCourseDisplay(abcCourse, 'zh').title).toBe('ABC 德语字母');
+
+    expect(localizeParserFallbackText('配对正确内容', 'en')).toBe('Match the pairs');
+    expect(localizeParserFallbackText('Match the pairs', 'zh')).toBe('配对正确内容');
+
+    const matchResultEn = gradeQuestion(
+      {
+        id: 'm1',
+        exerciseTitle: 'Match',
+        kind: 'matching',
+        prompt: 'Match',
+        pairs: [{ id: 'p1', leftText: 'Hallo', rightText: 'Hello' }],
+      },
+      { matchedIds: ['p1'] },
+      'en',
+    );
+    expect(matchResultEn.isCorrect).toBe(true);
+    expect(matchResultEn.correctSummary).toBe('All pairs matched');
   });
 });

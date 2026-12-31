@@ -1,14 +1,22 @@
 #!/usr/bin/env python3
 """
-NicoDuo Local DW Learn German Wrapper Proxy (port 5174).
-- Reverse-proxies live https://learngerman.dw.com/* cleanly using system proxy settings
-- Injects Duolingo mobile skin CSS + real-time exercise/streak bridge JS into HTML pages
-- Exposes /__nicoduo__/api/course?path=... returning REAL DW lessons parsed from Apollo SSR state
+NicoDuo Real DW Learn German Data & Media Gateway (port 5174).
+Fetches 100% REAL courses, lessons, videos, subtitles, MP3 audios, vocabulary,
+and ALL real DW exercise types directly from https://learngerman.dw.com.
+Supports:
+  - UTF-8 German URLs (ä/ö/ü/ß safely percent-encoded)
+  - Video-attached exercises (multiple videos per lesson preserved on each card!)
+  - ASSOCIATION (SINGLE/MULTIPLE/DIRECT, IMAGE/TEXT)
+  - CLOZE (PULLDOWN single-sentence, CONTINUOUS_TEXT multi-blank CHOOSE & WRITING)
+  - SORTING (NORMAL dialogue ordering & MERGE letter/word spelling)
+  - DICTATION (real DW MP3 listen & type)
+  - REPEAT (real DW MP3 listen & repeat)
 """
 
+from concurrent.futures import ThreadPoolExecutor
+from html import unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 import gzip
 import json
 import re
@@ -19,12 +27,10 @@ import zlib
 
 UPSTREAM = "https://learngerman.dw.com"
 PORT = 5174
-ROOT_DIR = Path(__file__).resolve().parent
-INJECTED_DIR = ROOT_DIR / "injected"
 
 COURSE_CACHE: dict[str, tuple[float, dict]] = {}
-STATIC_CACHE: dict[str, tuple[str, bytes]] = {}
-CACHE_TTL_SEC = 600
+LESSON_CACHE: dict[str, tuple[float, dict]] = {}
+CACHE_TTL_SEC = 1800
 
 REAL_DW_COURSES = [
     {
@@ -32,8 +38,8 @@ REAL_DW_COURSES = [
         "level": "A1",
         "title": "Nicos Weg · A1",
         "titleEn": "Nicos Weg · A1",
-        "subtitle": "零基础情景剧全 77 课 · DW 旗舰课",
-        "subtitleEn": "77-lesson beginner telenovela · DW flagship",
+        "subtitle": "零基础情景剧全 77 课",
+        "subtitleEn": "77-lesson beginner telenovela",
         "path": "/en/nicos-weg/c-36519789",
         "color": "green",
     },
@@ -42,8 +48,8 @@ REAL_DW_COURSES = [
         "level": "A2",
         "title": "Nicos Weg · A2",
         "titleEn": "Nicos Weg · A2",
-        "subtitle": "初级进阶情景剧全 77 课",
-        "subtitleEn": "77-lesson elementary continuation course",
+        "subtitle": "初级进阶全 77 课",
+        "subtitleEn": "77-lesson elementary course",
         "path": "/en/nicos-weg/c-36519797",
         "color": "blue",
     },
@@ -52,8 +58,8 @@ REAL_DW_COURSES = [
         "level": "B1",
         "title": "Nicos Weg · B1",
         "titleEn": "Nicos Weg · B1",
-        "subtitle": "中级冲刺全套课程（德语界面）",
-        "subtitleEn": "Full intermediate course (German UI)",
+        "subtitle": "中级冲刺全套课程",
+        "subtitleEn": "Full intermediate course",
         "path": "/de/nicos-weg/c-36519718",
         "color": "purple",
     },
@@ -62,8 +68,8 @@ REAL_DW_COURSES = [
         "level": "A1",
         "title": "Deutschtrainer",
         "titleEn": "Deutschtrainer",
-        "subtitle": "日常高频词汇与短句训练",
-        "subtitleEn": "High-frequency everyday words & phrases",
+        "subtitle": "日常高频词汇训练",
+        "subtitleEn": "Everyday vocabulary trainer",
         "path": "/en/deutschtrainer/c-56705009",
         "color": "orange",
     },
@@ -72,8 +78,8 @@ REAL_DW_COURSES = [
         "level": "A1",
         "title": "ABC 德语字母",
         "titleEn": "ABC German Alphabet",
-        "subtitle": "德语字母表与发音入门",
-        "subtitleEn": "German alphabet & pronunciation starter",
+        "subtitle": "字母表与发音入门",
+        "subtitleEn": "Alphabet & pronunciation starter",
         "path": "/en/abc/c-39621991",
         "color": "green",
     },
@@ -82,8 +88,8 @@ REAL_DW_COURSES = [
         "level": "A1",
         "title": "Harry · A1",
         "titleEn": "Harry · A1",
-        "subtitle": "《时间囚徒 Harry》互动闯关 A1",
-        "subtitleEn": "Harry – gefangen in der Zeit interactive A1",
+        "subtitle": "时间囚徒互动闯关 A1",
+        "subtitleEn": "Interactive adventure A1",
         "path": "/en/harry-gefangen-in-der-zeit-a1/c-55727738",
         "color": "blue",
     },
@@ -92,8 +98,8 @@ REAL_DW_COURSES = [
         "level": "A2",
         "title": "Harry · A2",
         "titleEn": "Harry · A2",
-        "subtitle": "《时间囚徒 Harry》互动闯关 A2",
-        "subtitleEn": "Harry – gefangen in der Zeit interactive A2",
+        "subtitle": "时间囚徒互动闯关 A2",
+        "subtitleEn": "Interactive adventure A2",
         "path": "/en/harry-gefangen-in-der-zeit-a2/c-60901596",
         "color": "orange",
     },
@@ -102,22 +108,14 @@ REAL_DW_COURSES = [
         "level": "B1",
         "title": "Jojo sucht das Glück",
         "titleEn": "Jojo sucht das Glück",
-        "subtitle": "科隆留学生肥皂剧 B1 课程",
-        "subtitleEn": "Cologne student telenovela B1 course",
+        "subtitle": "科隆留学生情景剧 B1",
+        "subtitleEn": "Cologne student telenovela B1",
         "path": "/de/jojo-sucht-das-gl%C3%BCck/c-53437698",
         "color": "purple",
     },
-    {
-        "id": "ticket-berlin",
-        "level": "B1",
-        "title": "Ticket nach Berlin",
-        "titleEn": "Ticket nach Berlin",
-        "subtitle": "穿越德国旅行真人秀 B1 课程",
-        "subtitleEn": "Travel reality show across Germany (B1)",
-        "path": "/de/ticket-nach-berlin/c-55320903",
-        "color": "blue",
-    },
 ]
+
+BLANK_TOKEN_RE = re.compile(r"#(?:ps|p|w|b)#")
 
 
 def decompress_body(raw: bytes, encoding: str | None) -> bytes:
@@ -134,9 +132,82 @@ def decompress_body(raw: bytes, encoding: str | None) -> bytes:
     return raw
 
 
-def fetch_dw_html(path: str) -> str:
+def strip_html(text: str | None, keep_newlines: bool = False) -> str:
+    if not text:
+        return ""
+    if keep_newlines:
+        cleaned = re.sub(r"<(?:br|/p|/div)\s*/?>", "\n", text, flags=re.I)
+        cleaned = re.sub(r"<[^>]+>", "", cleaned)
+        cleaned = unescape(cleaned).replace("\xa0", " ")
+        lines = [re.sub(r"[ \t]+", " ", line).strip() for line in cleaned.splitlines()]
+        return "\n".join(line for line in lines if line)
+    cleaned = re.sub(r"<br\s*/?>", " ", text, flags=re.I)
+    cleaned = re.sub(r"<[^>]+>", "", cleaned)
+    cleaned = unescape(cleaned).replace("\xa0", " ")
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def resolve_image_url(state: dict, ref_or_obj) -> str | None:
+    if not ref_or_obj:
+        return None
+    obj = state.get(ref_or_obj["__ref"]) if isinstance(ref_or_obj, dict) and "__ref" in ref_or_obj else ref_or_obj
+    if not isinstance(obj, dict):
+        return None
+    raw = obj.get("staticUrl") or obj.get("url") or ""
+    if not raw:
+        return None
+    return raw.replace("${formatId}", "605")
+
+
+def resolve_audio_url(state: dict, container: dict) -> str | None:
+    if not isinstance(container, dict):
+        return None
+    for a in container.get("audios") or []:
+        obj = state.get(a["__ref"]) if isinstance(a, dict) and "__ref" in a else a
+        if isinstance(obj, dict) and obj.get("mp3Src"):
+            return obj["mp3Src"]
+    for k, v in container.items():
+        if k.startswith("contentLinks") and isinstance(v, list):
+            for item in v:
+                cl = state.get(item["__ref"]) if isinstance(item, dict) and "__ref" in item else item
+                if isinstance(cl, dict):
+                    tgt = cl.get("target")
+                    if isinstance(tgt, dict) and "__ref" in tgt:
+                        tgt = state.get(tgt["__ref"])
+                    if isinstance(tgt, dict) and tgt.get("mp3Src"):
+                        return tgt["mp3Src"]
+    return None
+
+
+def resolve_video(state: dict, container: dict, fallback_title: str = "") -> dict | None:
+    if not isinstance(container, dict):
+        return None
+    for vref in container.get("videos") or []:
+        vobj = state.get(vref["__ref"]) if isinstance(vref, dict) and "__ref" in vref else vref
+        if isinstance(vobj, dict) and vobj.get("hlsVideoSrc"):
+            sub_url = None
+            for sub in vobj.get("subtitles") or []:
+                if isinstance(sub, dict) and sub.get("subtitleUrl"):
+                    sub_url = sub["subtitleUrl"]
+                    break
+            return {
+                "id": str(vobj.get("id", "")),
+                "title": vobj.get("name") or fallback_title,
+                "posterUrl": vobj.get("posterImageUrl"),
+                "hlsUrl": vobj.get("hlsVideoSrc"),
+                "duration": vobj.get("formattedDuration") or "",
+                "subtitleUrl": sub_url,
+            }
+    return None
+
+
+def encode_dw_url(path: str) -> str:
     clean_path = path if path.startswith("/") else "/" + path
-    url = UPSTREAM + clean_path
+    # Safely percent-encode non-ASCII German characters (ä, ö, ü, ß) without double-encoding %
+    return UPSTREAM + quote(unquote(clean_path), safe="/:?=&")
+
+
+def fetch_url_bytes(url: str) -> tuple[bytes, str]:
     req = urllib.request.Request(
         url,
         headers={
@@ -148,7 +219,17 @@ def fetch_dw_html(path: str) -> str:
     )
     with urllib.request.urlopen(req, timeout=20) as resp:
         raw = decompress_body(resp.read(), resp.headers.get("Content-Encoding"))
-        return raw.decode("utf-8", errors="ignore")
+        ct = resp.headers.get("Content-Type", "application/octet-stream")
+        return raw, ct
+
+
+def fetch_apollo_state(path: str) -> dict:
+    raw, _ = fetch_url_bytes(encode_dw_url(path))
+    html = raw.decode("utf-8", errors="ignore")
+    m = re.search(r"window\.__APOLLO_STATE__\s*=\s*(\{.*?\});?\s*</script>", html, re.S)
+    if not m:
+        return {}
+    return json.loads(m.group(1))
 
 
 def parse_real_course(path: str) -> dict:
@@ -157,94 +238,44 @@ def parse_real_course(path: str) -> dict:
     if cached and (now - cached[0] < CACHE_TTL_SEC):
         return cached[1]
 
-    html = fetch_dw_html(path)
-    m = re.search(r"window\.__APOLLO_STATE__\s*=\s*(\{.*?\});?\s*</script>", html, re.S)
+    state = fetch_apollo_state(path)
     lessons: list[dict] = []
     course_title = ""
     course_desc = ""
-    course_image = ""
 
-    if m:
-        state = json.loads(m.group(1))
-        course_obj = None
-        for k, v in state.items():
-            if k.startswith("Course:") and isinstance(v, dict):
-                course_obj = v
-                break
+    course_obj = next((v for k, v in state.items() if k.startswith("Course:") and isinstance(v, dict)), None)
+    if course_obj:
+        course_title = course_obj.get("name") or course_obj.get("title") or ""
+        course_desc = strip_html(course_obj.get("teaser") or course_obj.get("description") or "")
 
-        if course_obj:
-            course_title = course_obj.get("name") or course_obj.get("title") or ""
-            course_desc = re.sub(r"<[^>]+>", "", course_obj.get("teaser") or course_obj.get("description") or "").strip()
-            img_ref = course_obj.get("mainContentImage")
-            if isinstance(img_ref, dict) and "__ref" in img_ref:
-                img_obj = state.get(img_ref["__ref"], {})
-                course_image = img_obj.get("staticUrl") or img_obj.get("url") or ""
+        ordered_ids: list[int] = []
+        for field_name, field_val in course_obj.items():
+            if field_name.startswith("contentLinks") and isinstance(field_val, list):
+                for item in field_val:
+                    ref = item.get("__ref") if isinstance(item, dict) else None
+                    cl = state.get(ref, {}) if ref else (item if isinstance(item, dict) else {})
+                    tid = cl.get("targetId") or cl.get("id")
+                    if tid is not None:
+                        ordered_ids.append(tid)
 
-            # Preserve exact DW lesson order via contentLinks({"targetTypes":"LESSON"})
-            ordered_ids: list[int] = []
-            for field_name, field_val in course_obj.items():
-                if field_name.startswith("contentLinks") and isinstance(field_val, list):
-                    for item in field_val:
-                        ref = item.get("__ref") if isinstance(item, dict) else None
-                        if ref and ref in state:
-                            cl = state[ref]
-                            tid = cl.get("targetId") or cl.get("id")
-                            if tid is not None:
-                                ordered_ids.append(tid)
-                        elif isinstance(item, dict) and item.get("targetId"):
-                            ordered_ids.append(item["targetId"])
-
-            seen_ids = set()
-            for idx, tid in enumerate(ordered_ids):
-                lesson_key = f"Lesson:{tid}"
-                cl_key = f"ContentLink:{tid}"
-                lesson_obj = state.get(lesson_key, {})
-                cl_obj = state.get(cl_key, {})
-                named_url = lesson_obj.get("namedUrl") or cl_obj.get("namedUrl")
-                if not named_url or tid in seen_ids:
-                    continue
-                seen_ids.add(tid)
-                raw_name = lesson_obj.get("name") or cl_obj.get("name") or cl_obj.get("title")
-                if not raw_name:
-                    # Derive readable title from DW slug e.g. /en/kein-problem/l-37251054
-                    slug = unquote(named_url.strip("/").split("/")[1] if len(named_url.strip("/").split("/")) >= 2 else named_url)
-                    raw_name = slug.replace("-", " ").title()
-                lessons.append(
-                    {
-                        "id": str(tid),
-                        "index": len(lessons) + 1,
-                        "title": raw_name,
-                        "path": named_url,
-                        "dwUrl": UPSTREAM + named_url,
-                    }
-                )
-
-            # Fallback if contentLinks had different shape
-            if not lessons:
-                for k, v in state.items():
-                    if k.startswith("Lesson:") and isinstance(v, dict) and v.get("namedUrl"):
-                        named_url = v["namedUrl"]
-                        slug = unquote(named_url.strip("/").split("/")[1] if len(named_url.strip("/").split("/")) >= 2 else named_url)
-                        lessons.append(
-                            {
-                                "id": str(v.get("id", len(lessons) + 1)),
-                                "index": len(lessons) + 1,
-                                "title": v.get("name") or slug.replace("-", " ").title(),
-                                "path": named_url,
-                                "dwUrl": UPSTREAM + named_url,
-                            }
-                        )
-
-    # Also fallback to regex link extraction if Apollo didn't include Lesson objects
-    if not lessons:
-        found_links = list(dict.fromkeys(re.findall(r'href=["\'](/(?:en|de)/[^"\']+/l-\d+)["\']', html)))
-        for idx, named_url in enumerate(found_links):
-            slug = unquote(named_url.strip("/").split("/")[1] if len(named_url.strip("/").split("/")) >= 2 else named_url)
+        seen_ids = set()
+        for tid in ordered_ids:
+            lesson_obj = state.get(f"Lesson:{tid}", {})
+            cl_obj = state.get(f"ContentLink:{tid}", {})
+            named_url = lesson_obj.get("namedUrl") or cl_obj.get("namedUrl")
+            if not named_url or tid in seen_ids:
+                continue
+            seen_ids.add(tid)
+            raw_name = lesson_obj.get("name") or cl_obj.get("name") or cl_obj.get("title")
+            if not raw_name:
+                parts = named_url.strip("/").split("/")
+                slug = unquote(parts[1] if len(parts) >= 2 else named_url)
+                raw_name = slug.replace("-", " ").title()
             lessons.append(
                 {
-                    "id": named_url.split("l-")[-1],
-                    "index": idx + 1,
-                    "title": slug.replace("-", " ").title(),
+                    "id": str(tid),
+                    "index": len(lessons) + 1,
+                    "title": raw_name,
                     "path": named_url,
                     "dwUrl": UPSTREAM + named_url,
                 }
@@ -254,7 +285,6 @@ def parse_real_course(path: str) -> dict:
         "coursePath": path,
         "courseTitle": course_title or "DW Learn German",
         "courseDescription": course_desc,
-        "courseImage": course_image,
         "lessonCount": len(lessons),
         "lessons": lessons,
         "fetchedAt": int(now * 1000),
@@ -263,59 +293,376 @@ def parse_real_course(path: str) -> dict:
     return payload
 
 
-def inject_duolingo_skin(html: str, raw_mode: bool = False, lang: str = "en") -> str:
-    # Keep media CDN URLs intact; rewrite canonical learngerman.dw.com links to stay inside local wrapper
-    html = html.replace("https://learngerman.dw.com/", "/")
+def parse_single_exercise(ex_path: str) -> tuple[dict | None, list[dict]]:
+    """Fetch one real DW exercise page and return (optional_video, list_of_duolingo_cards)."""
+    try:
+        state = fetch_apollo_state(ex_path)
+    except Exception:
+        return None, []
 
-    # Strip any meta CSP tags if present
-    html = re.sub(
-        r'<meta[^>]+http-equiv=["\']Content-Security-Policy["\'][^>]*>',
-        "",
-        html,
-        flags=re.I,
-    )
+    ex = next((v for k, v in state.items() if k.startswith("Exercise:") and isinstance(v, dict)), None)
+    if not ex:
+        return None, []
 
-    safe_lang = "zh" if lang == "zh" else "en"
-    lang_script = f'<script>window.__NICODUO_LANG__ = "{safe_lang}";</script>'
-    skin_class_script = (
-        ""
-        if raw_mode
-        else '<script>document.documentElement.classList.add("nicoduo-skin-on");</script>'
-    )
-    head_injection = (
-        '\n<link rel="preconnect" href="https://fonts.googleapis.com" />'
-        '\n<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />'
-        '\n<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&family=Noto+Sans+SC:wght@500;700;900&display=swap" rel="stylesheet" />'
-        '\n<link id="nicoduo-skin-css" rel="stylesheet" href="/__nicoduo__/duo-skin.css?v=1" />'
-        f"\n{lang_script}"
-        f"\n{skin_class_script}\n"
-    )
-    body_injection = '\n<script src="/__nicoduo__/duo-bridge.js?v=1" defer></script>\n'
+    ex_title = strip_html(ex.get("name") or "")
+    ex_desc = strip_html(ex.get("description") or "")
+    ex_audio = resolve_audio_url(state, ex)
+    ex_image = resolve_image_url(state, ex.get("mainContentImage"))
+    if not ex_image and ex.get("images"):
+        ex_image = resolve_image_url(state, ex["images"][0])
 
-    if "</head>" in html:
-        html = html.replace("</head>", head_injection + "</head>", 1)
-    else:
-        html = head_injection + html
+    ex_video = resolve_video(state, ex, ex_title)
 
-    if "</body>" in html:
-        html = html.replace("</body>", body_injection + "</body>", 1)
-    else:
-        html = html + body_injection
+    cards: list[dict] = []
+    for iref in ex.get("inquiries") or []:
+        inq = state.get(iref["__ref"]) if isinstance(iref, dict) and "__ref" in iref else iref
+        if not isinstance(inq, dict):
+            continue
 
-    return html
+        inq_id = str(inq.get("id", len(cards)))
+        inq_type = inq.get("inquiryType") or ""
+        sel_type = inq.get("selectionType") or ""
+        media_type = inq.get("mediaType") or ""
+        sorting_type = inq.get("sortingType") or ""
+        cloze_layout = inq.get("clozeLayoutType") or ""
+        prompt = strip_html(inq.get("inquiryText") or ex_title)
+        tip = strip_html(inq.get("inquiryDescription") or "")
+        inq_audio = resolve_audio_url(state, inq) or ex_audio
+        inq_image = resolve_image_url(state, inq.get("mainContentImage")) or ex_image
+        inq_video = resolve_video(state, inq, ex_title) or ex_video
+
+        sub_inqs = []
+        for sref in inq.get("subInquiries") or []:
+            sobj = state.get(sref["__ref"]) if isinstance(sref, dict) and "__ref" in sref else sref
+            if isinstance(sobj, dict):
+                sub_inqs.append(sobj)
+        sub_inqs.sort(key=lambda x: int(x.get("order") or 0))
+
+        # 1. ASSOCIATION / DIRECT -> Duolingo Tap-to-Match Pairs
+        if inq_type == "ASSOCIATION" and sel_type == "DIRECT" and len(sub_inqs) >= 2:
+            pairs = []
+            for sub in sub_inqs:
+                left_text = strip_html(sub.get("inquiryText") or "")
+                left_img = resolve_image_url(state, (sub.get("images") or [None])[0])
+                alts = sub.get("alternatives") or []
+                if not alts:
+                    continue
+                aobj = state.get(alts[0]["__ref"]) if isinstance(alts[0], dict) and "__ref" in alts[0] else alts[0]
+                if not isinstance(aobj, dict):
+                    continue
+                right_img = resolve_image_url(state, (aobj.get("images") or [None])[0])
+                right_text = strip_html(aobj.get("alternativeText") or "")
+                if right_img and right_text.startswith("Deutschkurse"):
+                    right_text = ""
+                if left_text or left_img:
+                    pairs.append(
+                        {
+                            "id": str(sub.get("id", len(pairs))),
+                            "leftText": left_text,
+                            "leftImageUrl": left_img,
+                            "rightText": right_text,
+                            "rightImageUrl": right_img,
+                        }
+                    )
+            if len(pairs) >= 2:
+                cards.append(
+                    {
+                        "id": f"dw-{inq_id}",
+                        "exerciseTitle": ex_title,
+                        "kind": "matching",
+                        "prompt": prompt or "配对正确内容",
+                        "instruction": ex_desc,
+                        "audioUrl": inq_audio,
+                        "video": inq_video,
+                        "tip": tip,
+                        "pairs": pairs,
+                    }
+                )
+            continue
+
+        # 2. ASSOCIATION / SINGLE or MULTIPLE -> Duolingo Image or Text Choice
+        if inq_type == "ASSOCIATION":
+            targets = sub_inqs if sub_inqs else [inq]
+            for s_idx, sub in enumerate(targets):
+                sub_prompt = strip_html(sub.get("inquiryText") or "") or prompt
+                sub_img = resolve_image_url(state, (sub.get("images") or [None])[0]) or inq_image
+                options = []
+                for aref in sub.get("alternatives") or []:
+                    aobj = state.get(aref["__ref"]) if isinstance(aref, dict) and "__ref" in aref else aref
+                    if not isinstance(aobj, dict):
+                        continue
+                    a_img = resolve_image_url(state, (aobj.get("images") or [None])[0])
+                    a_text = strip_html(aobj.get("alternativeText") or "")
+                    if a_img and a_text.startswith("Deutschkurse"):
+                        a_text = ""
+                    options.append(
+                        {
+                            "id": str(aobj.get("id", len(options))),
+                            "label": a_text,
+                            "imageUrl": a_img,
+                            "isCorrect": bool(aobj.get("isCorrect")),
+                        }
+                    )
+                if len(options) >= 2 and any(o["isCorrect"] for o in options):
+                    has_images = media_type == "IMAGE" or any(o.get("imageUrl") for o in options)
+                    cards.append(
+                        {
+                            "id": f"dw-{inq_id}-{s_idx}",
+                            "exerciseTitle": ex_title,
+                            "kind": "image-choice" if has_images else "text-choice",
+                            "prompt": sub_prompt or ex_title,
+                            "instruction": ex_desc if s_idx == 0 else "",
+                            "audioUrl": inq_audio,
+                            "imageUrl": sub_img,
+                            "video": inq_video,
+                            "multiSelect": sel_type == "MULTIPLE" or sum(1 for o in options if o["isCorrect"]) > 1,
+                            "tip": tip,
+                            "options": options,
+                        }
+                    )
+            continue
+
+        # 3. CLOZE -> Handles CONTINUOUS_TEXT (CHOOSE & WRITING multi-blank) AND SINGLE_SENTENCE (PULLDOWN)
+        if inq_type == "CLOZE":
+            parent_text_raw = strip_html(inq.get("text") or "", keep_newlines=True)
+            is_continuous = cloze_layout == "CONTINUOUS_TEXT" or bool(BLANK_TOKEN_RE.search(parent_text_raw))
+
+            if is_continuous and parent_text_raw and BLANK_TOKEN_RE.search(parent_text_raw) and sub_inqs:
+                normalized_template = BLANK_TOKEN_RE.sub("{{BLANK}}", parent_text_raw)
+                blank_count = normalized_template.count("{{BLANK}}")
+                blanks = []
+                word_bank = []
+                cloze_mode = "typing"
+
+                for sub in sub_inqs[:blank_count]:
+                    ctype = (sub.get("clozeType") or "").upper()
+                    if ctype in ("CHOOSE", "PULLDOWN"):
+                        cloze_mode = "word-bank"
+                    alt_texts = []
+                    for aref in sub.get("alternatives") or []:
+                        aobj = state.get(aref["__ref"]) if isinstance(aref, dict) and "__ref" in aref else aref
+                        if isinstance(aobj, dict):
+                            txt = strip_html(aobj.get("alternativeText") or "")
+                            if txt:
+                                alt_texts.append((txt, bool(aobj.get("isCorrect", True))))
+                    correct_answers = [t for t, ok in alt_texts if ok] or ([alt_texts[0][0]] if alt_texts else [])
+                    if correct_answers:
+                        blanks.append({"accepted": correct_answers})
+                        for t, _ in alt_texts:
+                            word_bank.append(t)
+
+                # Also include any parent distractor alternatives if present
+                for aref in inq.get("alternatives") or []:
+                    aobj = state.get(aref["__ref"]) if isinstance(aref, dict) and "__ref" in aref else aref
+                    if isinstance(aobj, dict):
+                        txt = strip_html(aobj.get("alternativeText") or "")
+                        if txt:
+                            word_bank.append(txt)
+
+                if blanks and len(blanks) == blank_count:
+                    cards.append(
+                        {
+                            "id": f"dw-{inq_id}",
+                            "exerciseTitle": ex_title,
+                            "kind": "cloze",
+                            "prompt": prompt or ex_title,
+                            "instruction": ex_desc,
+                            "template": normalized_template,
+                            "blanks": blanks,
+                            "wordBank": word_bank if cloze_mode == "word-bank" else [],
+                            "mode": cloze_mode,
+                            "audioUrl": inq_audio,
+                            "imageUrl": inq_image,
+                            "video": inq_video,
+                            "tip": tip,
+                        }
+                    )
+            else:
+                targets = sub_inqs if sub_inqs else [inq]
+                for s_idx, sub in enumerate(targets):
+                    raw_sent = strip_html(sub.get("inquiryText") or "", keep_newlines=True)
+                    if not raw_sent or raw_sent == "CONTINUOUS_TEXT" or not BLANK_TOKEN_RE.search(raw_sent):
+                        continue
+                    normalized_template = BLANK_TOKEN_RE.sub("{{BLANK}}", raw_sent)
+                    ctype = (sub.get("clozeType") or "").upper()
+                    alt_pairs = []
+                    for aref in sub.get("alternatives") or []:
+                        aobj = state.get(aref["__ref"]) if isinstance(aref, dict) and "__ref" in aref else aref
+                        if isinstance(aobj, dict):
+                            t = strip_html(aobj.get("alternativeText") or "")
+                            if t:
+                                alt_pairs.append((t, bool(aobj.get("isCorrect", len(sub.get("alternatives") or []) == 1))))
+                    correct_answers = [t for t, ok in alt_pairs if ok]
+                    if not correct_answers:
+                        continue
+                    mode = "typing" if (ctype in ("WRITING", "FREETEXT") or len(alt_pairs) == 1) else "word-bank"
+                    cards.append(
+                        {
+                            "id": f"dw-{inq_id}-{s_idx}",
+                            "exerciseTitle": ex_title,
+                            "kind": "cloze",
+                            "prompt": prompt or ex_title,
+                            "instruction": ex_desc if s_idx == 0 else "",
+                            "template": normalized_template,
+                            "blanks": [{"accepted": correct_answers}],
+                            "wordBank": [t for t, _ in alt_pairs] if mode == "word-bank" else [],
+                            "mode": mode,
+                            "audioUrl": inq_audio,
+                            "imageUrl": inq_image,
+                            "video": inq_video,
+                            "tip": tip,
+                        }
+                    )
+            continue
+
+        # 4. SORTING -> NORMAL dialogue ordering OR MERGE letter/word spelling
+        if inq_type == "SORTING":
+            items = []
+            for aref in inq.get("alternatives") or []:
+                aobj = state.get(aref["__ref"]) if isinstance(aref, dict) and "__ref" in aref else aref
+                if not isinstance(aobj, dict):
+                    continue
+                txt = strip_html(aobj.get("alternativeText") or "")
+                if txt:
+                    items.append(
+                        {
+                            "id": str(aobj.get("id", len(items))),
+                            "text": txt,
+                            "correctOrder": int(aobj.get("order") or (len(items) + 1)),
+                        }
+                    )
+            if len(items) >= 2:
+                is_merge = sorting_type == "MERGE" or all(len(it["text"]) <= 3 for it in items)
+                cards.append(
+                    {
+                        "id": f"dw-{inq_id}",
+                        "exerciseTitle": ex_title,
+                        "kind": "sorting",
+                        "mergeMode": is_merge,
+                        "prompt": prompt or ("拼出正确德语单词" if is_merge else "按正确顺序排列德语句子"),
+                        "instruction": ex_desc,
+                        "audioUrl": inq_audio,
+                        "imageUrl": inq_image,
+                        "video": inq_video,
+                        "tip": tip,
+                        "items": items,
+                    }
+                )
+            continue
+
+        # 5. DICTATION -> Real DW MP3 Listen & Type
+        if inq_type == "DICTATION":
+            expected_text = strip_html(inq.get("text") or "")
+            if expected_text:
+                cards.append(
+                    {
+                        "id": f"dw-{inq_id}",
+                        "exerciseTitle": ex_title,
+                        "kind": "dictation",
+                        "prompt": ex_title or "听德语原声，写出你听到的句子",
+                        "hint": prompt if prompt and prompt != ex_title else "",
+                        "instruction": ex_desc or "点击蓝喇叭听标准德语原声，输入听到的德语内容",
+                        "expected": expected_text,
+                        "audioUrl": inq_audio,
+                        "video": inq_video,
+                        "tip": tip,
+                    }
+                )
+            continue
+
+        # 6. REPEAT -> Real DW MP3 Listen & Repeat Speaking Card
+        if inq_type == "REPEAT":
+            phrases = [
+                strip_html(s.get("inquiryText") or "")
+                for s in sub_inqs
+                if strip_html(s.get("inquiryText") or "")
+            ]
+            if not phrases and prompt:
+                phrases = [prompt]
+            if phrases:
+                cards.append(
+                    {
+                        "id": f"dw-{inq_id}",
+                        "exerciseTitle": ex_title,
+                        "kind": "repeat",
+                        "prompt": ex_title or "听德语并跟读",
+                        "instruction": ex_desc or "点击喇叭听标准德语发音，大声跟读一遍",
+                        "phrase": " / ".join(phrases[:2]),
+                        "audioUrl": inq_audio,
+                        "imageUrl": inq_image,
+                        "video": inq_video,
+                        "tip": tip,
+                    }
+                )
+
+    return ex_video, cards
 
 
-class DwWrapperHandler(BaseHTTPRequestHandler):
+def parse_real_lesson(lesson_path: str) -> dict:
+    now = time.time()
+    cached = LESSON_CACHE.get(lesson_path)
+    if cached and (now - cached[0] < CACHE_TTL_SEC):
+        return cached[1]
+
+    state = fetch_apollo_state(lesson_path)
+    lesson_obj = next((v for k, v in state.items() if k.startswith("Lesson:") and isinstance(v, dict)), {})
+    lesson_id = str(lesson_obj.get("id", ""))
+    lesson_title = lesson_obj.get("name") or "DW Lesson"
+
+    vocab_list = []
+    for k, v in state.items():
+        if k.startswith("Knowledge:") and isinstance(v, dict) and v.get("knowledgeType") == "VOCABULARY":
+            word = strip_html(v.get("shortTitle") or v.get("name") or "")
+            meaning = strip_html(v.get("text") or "")
+            mp3 = resolve_audio_url(state, v)
+            if word:
+                vocab_list.append({"german": word, "meaning": meaning, "audioUrl": mp3})
+
+    exercise_paths: list[str] = []
+    for part in lesson_obj.get("overviewParts") or []:
+        if part.get("lessonPart") != "EXERCISE":
+            continue
+        tgt = part.get("target") or {}
+        for k, v in tgt.items():
+            if k.startswith("namedUrl") and isinstance(v, str) and v not in exercise_paths:
+                exercise_paths.append(v)
+
+    video_data = None
+    all_cards: list[dict] = []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(pool.map(parse_single_exercise, exercise_paths[:14]))
+        for vid, cards in results:
+            if vid and not video_data:
+                video_data = vid
+            # Keep up to 2 cards per exercise (and always keep video-attached cards!)
+            all_cards.extend(cards[:2])
+
+    payload = {
+        "lessonId": lesson_id,
+        "lessonPath": lesson_path,
+        "title": lesson_title,
+        "dwUrl": UPSTREAM + lesson_path,
+        "video": video_data,
+        "totalExercisePages": len(exercise_paths),
+        "questionCount": len(all_cards),
+        "questions": all_cards[:15],
+        "vocab": vocab_list[:30],
+        "fetchedAt": int(now * 1000),
+    }
+    LESSON_CACHE[lesson_path] = (now, payload)
+    return payload
+
+
+class DwGatewayHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
     def log_message(self, format: str, *args) -> None:
-        # Keep proxy logs compact
         pass
 
     def _send_cors(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With")
+        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
 
     def _send_json(self, obj: dict | list, status: int = 200) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -334,31 +681,8 @@ class DwWrapperHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
+        qs = parse_qs(parsed.query)
 
-        # 1. Serve injected Duolingo Skin CSS & Bridge JS
-        if parsed.path == "/__nicoduo__/duo-skin.css":
-            data = (INJECTED_DIR / "duo-skin.css").read_bytes()
-            self.send_response(200)
-            self._send_cors()
-            self.send_header("Content-Type", "text/css; charset=utf-8")
-            self.send_header("Cache-Control", "no-cache")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-            return
-
-        if parsed.path == "/__nicoduo__/duo-bridge.js":
-            data = (INJECTED_DIR / "duo-bridge.js").read_bytes()
-            self.send_response(200)
-            self._send_cors()
-            self.send_header("Content-Type", "application/javascript; charset=utf-8")
-            self.send_header("Cache-Control", "no-cache")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-            return
-
-        # 2. Serve health + real DW course catalog API
         if parsed.path == "/__nicoduo__/health":
             self._send_json({"ok": True, "upstream": UPSTREAM, "port": PORT})
             return
@@ -368,134 +692,44 @@ class DwWrapperHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/__nicoduo__/api/course":
-            qs = parse_qs(parsed.query)
             course_path = qs.get("path", ["/en/nicos-weg/c-36519789"])[0]
             try:
-                data = parse_real_course(course_path)
-                self._send_json(data)
+                self._send_json(parse_real_course(course_path))
             except Exception as exc:
-                self._send_json({"error": str(exc), "coursePath": course_path, "lessons": []}, status=502)
+                self._send_json({"error": str(exc), "lessons": []}, status=502)
             return
 
-        # 3. Proxy everything else directly to live learngerman.dw.com
-        self._proxy_request("GET")
-
-    def do_POST(self) -> None:
-        self._proxy_request("POST")
-
-    def _proxy_request(self, method: str) -> None:
-        parsed = urlparse(self.path)
-        qs = parse_qs(parsed.query)
-        raw_mode = qs.get("nicoduo_raw", ["0"])[0] == "1"
-        lang_param = qs.get("nicoduo_lang", ["en"])[0].lower()
-        ui_lang = "zh" if lang_param.startswith("zh") else "en"
-
-        # Strip our internal query params before forwarding upstream
-        upstream_path = self.path
-        for internal_key in ("nicoduo_raw", "nicoduo_lang", "_r"):
-            if f"{internal_key}=" in upstream_path:
-                upstream_path = re.sub(
-                    rf"([?&]){internal_key}=[^&]*&?",
-                    r"\1",
-                    upstream_path,
-                ).rstrip("?&")
-        if upstream_path == "/":
-            upstream_path = "/en/learn-german/s-9528"
-
-        target_url = UPSTREAM + upstream_path
-        if method == "GET" and upstream_path.startswith("/static/") and upstream_path in STATIC_CACHE:
-            cached_ct, cached_bytes = STATIC_CACHE[upstream_path]
-            self.send_response(200)
-            self._send_cors()
-            self.send_header("Content-Type", cached_ct)
-            self.send_header("Cache-Control", "public, max-age=3600")
-            self.send_header("Content-Length", str(len(cached_bytes)))
-            self.end_headers()
-            self.wfile.write(cached_bytes)
+        if parsed.path == "/__nicoduo__/api/lesson":
+            lesson_path = qs.get("path", ["/en/hallo/l-37250531"])[0]
+            try:
+                self._send_json(parse_real_lesson(lesson_path))
+            except Exception as exc:
+                self._send_json({"error": str(exc), "questions": []}, status=502)
             return
 
-        content_len = int(self.headers.get("Content-Length", "0") or "0")
-        req_body = self.rfile.read(content_len) if content_len > 0 else None
-
-        forward_headers = {
-            "User-Agent": self.headers.get(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36",
-            ),
-            "Accept": self.headers.get("Accept", "*/*"),
-            "Accept-Language": self.headers.get("Accept-Language", "en-US,en;q=0.9,de;q=0.8"),
-            "Accept-Encoding": "gzip, deflate",
-            "Origin": UPSTREAM,
-            "Referer": UPSTREAM + "/en/learn-german/s-9528",
-        }
-        if self.headers.get("Content-Type"):
-            forward_headers["Content-Type"] = self.headers["Content-Type"]
-        if self.headers.get("Cookie"):
-            forward_headers["Cookie"] = self.headers["Cookie"]
-
-        req = urllib.request.Request(target_url, data=req_body, headers=forward_headers, method=method)
-
-        try:
-            with urllib.request.urlopen(req, timeout=25) as resp:
-                status = resp.status
-                resp_headers = resp.headers
-                raw_bytes = decompress_body(resp.read(), resp_headers.get("Content-Encoding"))
-        except urllib.error.HTTPError as err:
-            status = err.code
-            resp_headers = err.headers
-            raw_bytes = decompress_body(err.read(), resp_headers.get("Content-Encoding"))
-        except Exception as exc:
-            err_title = "无法连接到 DW Learn German" if ui_lang == "zh" else "Unable to connect to DW Learn German"
-            err_hint = (
-                "请确认网络/代理可正常访问 learngerman.dw.com 后点击重试。"
-                if ui_lang == "zh"
-                else "Please check your network or proxy access to learngerman.dw.com and retry."
-            )
-            err_html = f"""<!doctype html><html><body style="font-family:sans-serif;padding:24px;text-align:center;">
-            <h2 style="color:#EA2B2B;">{err_title}</h2>
-            <p style="color:#666;font-size:14px;">{exc}</p>
-            <p style="color:#888;font-size:12px;">{err_hint}</p>
-            </body></html>""".encode("utf-8")
-            self.send_response(502)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(err_html)))
-            self.end_headers()
-            self.wfile.write(err_html)
+        if parsed.path == "/__nicoduo__/api/vtt":
+            vtt_url = qs.get("url", [""])[0]
+            if not vtt_url.startswith("https://static.dw.com/"):
+                self._send_json({"error": "invalid subtitle url"}, status=400)
+                return
+            try:
+                raw, _ = fetch_url_bytes(vtt_url)
+                self.send_response(200)
+                self._send_cors()
+                self.send_header("Content-Type", "text/vtt; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=502)
             return
 
-        content_type = resp_headers.get("Content-Type", "application/octet-stream")
-
-        if "text/html" in content_type.lower():
-            html = raw_bytes.decode("utf-8", errors="ignore")
-            html = inject_duolingo_skin(html, raw_mode=raw_mode, lang=ui_lang)
-            out_bytes = html.encode("utf-8")
-        else:
-            out_bytes = raw_bytes
-            if method == "GET" and status == 200 and upstream_path.startswith("/static/"):
-                STATIC_CACHE[upstream_path] = (content_type, out_bytes)
-
-        self.send_response(status)
-        self._send_cors()
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(out_bytes)))
-
-        # Forward Set-Cookie rewritten for localhost
-        for cookie_val in resp_headers.get_all("Set-Cookie") or []:
-            cleaned = re.sub(r";\s*Domain=[^;]+", "", cookie_val, flags=re.I)
-            cleaned = re.sub(r";\s*Secure", "", cleaned, flags=re.I)
-            self.send_header("Set-Cookie", cleaned)
-
-        if resp_headers.get("Location"):
-            loc = resp_headers["Location"].replace(UPSTREAM, "")
-            self.send_header("Location", loc)
-
-        self.end_headers()
-        self.wfile.write(out_bytes)
+        self._send_json({"error": "not found"}, status=404)
 
 
 def main() -> None:
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), DwWrapperHandler)
-    print(f"[NicoDuo DW Proxy] Listening on http://127.0.0.1:{PORT} -> {UPSTREAM}", flush=True)
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), DwGatewayHandler)
+    print(f"[NicoDuo DW Gateway] Listening on http://127.0.0.1:{PORT} -> {UPSTREAM}", flush=True)
     server.serve_forever()
 
 

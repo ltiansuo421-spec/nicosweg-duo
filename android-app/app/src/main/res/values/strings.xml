@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NicoDuo</string>
+    <string name="widget_name">NicoDuo Streak Widget</string>
+    <string name="widget_description">Shows your DW Learn German daily streak flame, XP progress, and urgent reminders. Tap to resume learning.</string>
+</resources>

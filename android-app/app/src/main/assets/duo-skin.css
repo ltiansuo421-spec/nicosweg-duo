@@ -1,0 +1,425 @@
+/*
+ * NicoDuo — Live Duolingo Skin CSS for DW Learn German (learngerman.dw.com)
+ * Shared between the local web wrapper proxy AND Android native WebView injection!
+ * Activates only when <html class="nicoduo-skin-on"> is present so users can A/B compare anytime.
+ */
+
+html.nicoduo-skin-on {
+  /* Override DW dark navy & corporate blue variables with crisp Duolingo bright palette */
+  --color-dw-dark-blue-new: #58cc02 !important;
+  --color-dw-dark-blue: #46a302 !important;
+  --color-dw-light-blue-new: #1cb0f6 !important;
+  --color-dark-blue-grey-01: #ffffff !important;
+  --color-dark-blue-grey-02: #f7f9fa !important;
+  --color-blue-grey-01: #f7f9fa !important;
+  --color-blue-grey-02: #eef2f5 !important;
+  --color-blue-grey-04: #e5e5e5 !important;
+  --color-dw-grey-11: #3c3c3c !important;
+  --color-lg-white: #3c3c3c !important;
+  --color-accent-green: #58cc02 !important;
+  --color-breaking-red: #ff4b4b !important;
+  --color-accent-red: #ff4b4b !important;
+  --bg-color: #ffffff !important;
+  --icon-btn-color: #1cb0f6 !important;
+  --icon-btn-hover-color: #1899d6 !important;
+  --global-font-family: 'Nunito', 'Noto Sans SC', system-ui, -apple-system, BlinkMacSystemFont, sans-serif !important;
+  --global-outer-padding: 14px !important;
+  background-color: #ffffff !important;
+}
+
+html.nicoduo-skin-on body {
+  font-family: 'Nunito', 'Noto Sans SC', system-ui, -apple-system, BlinkMacSystemFont, sans-serif !important;
+  background-color: #ffffff !important;
+  color: #3c3c3c !important;
+  padding-top: 0 !important;
+  padding-bottom: 92px !important;
+  overflow-x: hidden !important;
+}
+
+/* Hide scrollbars cleanly inside mobile shell */
+html.nicoduo-skin-on ::-webkit-scrollbar {
+  width: 0px;
+  height: 0px;
+  display: none;
+}
+
+/* 1. Strip heavy desktop DW chrome (top mega header, bulky footer) */
+html.nicoduo-skin-on header,
+html.nicoduo-skin-on footer,
+html.nicoduo-skin-on [data-testid="menu-container"],
+html.nicoduo-skin-on [data-testid="openMainMenuButton"] {
+  display: none !important;
+}
+
+/* 2. Injected NicoDuo sticky lesson/exercise progress header */
+#nicoduo-progress-bar {
+  display: none;
+}
+
+html.nicoduo-skin-on #nicoduo-progress-bar {
+  position: sticky;
+  top: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: rgba(255, 255, 255, 0.97);
+  backdrop-filter: blur(8px);
+  border-bottom: 2px solid #efefef;
+}
+
+#nicoduo-progress-bar .nd-pill {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #e9fad9;
+  color: #46a302;
+  letter-spacing: 0.2px;
+}
+
+#nicoduo-progress-bar .nd-track {
+  flex: 1;
+  height: 14px;
+  border-radius: 999px;
+  background: #e5e5e5;
+  overflow: hidden;
+  position: relative;
+}
+
+#nicoduo-progress-bar .nd-fill {
+  height: 100%;
+  width: 24%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #58cc02, #7ce01b);
+  transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  position: relative;
+}
+
+#nicoduo-progress-bar .nd-fill::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 3px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.38);
+}
+
+#nicoduo-progress-bar .nd-xp-badge {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 900;
+  color: #ff9600;
+}
+
+/* 3. Convert DW dark navy wrappers to crisp Duolingo white surfaces */
+html.nicoduo-skin-on main,
+html.nicoduo-skin-on main > div,
+html.nicoduo-skin-on main section {
+  background-color: #ffffff !important;
+  color: #3c3c3c !important;
+}
+
+html.nicoduo-skin-on main {
+  max-width: 100% !important;
+  padding: 8px 14px 48px !important;
+  margin: 0 auto !important;
+}
+
+/* Force crisp dark text for paragraphs, headings, and back-links on our bright canvas */
+html.nicoduo-skin-on main h1,
+html.nicoduo-skin-on main h2,
+html.nicoduo-skin-on main h3,
+html.nicoduo-skin-on main p,
+html.nicoduo-skin-on main li,
+html.nicoduo-skin-on main span {
+  font-family: 'Nunito', 'Noto Sans SC', sans-serif !important;
+}
+
+html.nicoduo-skin-on main h1,
+html.nicoduo-skin-on main h2,
+html.nicoduo-skin-on main h3 {
+  font-weight: 900 !important;
+  color: #3c3c3c !important;
+  letter-spacing: -0.01em !important;
+}
+
+html.nicoduo-skin-on main p,
+html.nicoduo-skin-on main [data-testid="richtext-content-container"],
+html.nicoduo-skin-on main [data-testid="richtext-content-container"] * {
+  color: #4b4b4b !important;
+  font-size: 15px !important;
+  line-height: 1.6 !important;
+}
+
+/* Top lesson nav bar (<section id="lesson"><nav> Hallo! v </nav>) -> Duolingo green banner with white text */
+html.nicoduo-skin-on section#lesson > nav {
+  position: relative !important;
+  top: 0 !important;
+  width: auto !important;
+  max-width: calc(100% - 24px) !important;
+  box-sizing: border-box !important;
+  background: #58cc02 !important;
+  color: #ffffff !important;
+  border-radius: 18px !important;
+  box-shadow: 0 4px 0 #46a302 !important;
+  margin: 8px 12px 4px !important;
+  padding: 6px 12px !important;
+  overflow: hidden !important;
+}
+
+html.nicoduo-skin-on section#lesson > nav > div,
+html.nicoduo-skin-on section#lesson > nav > div > div {
+  background: transparent !important;
+  max-width: 100% !important;
+}
+
+html.nicoduo-skin-on section#lesson > nav h1,
+html.nicoduo-skin-on section#lesson > nav span,
+html.nicoduo-skin-on section#lesson > nav button {
+  color: #ffffff !important;
+}
+
+html.nicoduo-skin-on section#lesson > nav svg path {
+  fill: #ffffff !important;
+}
+
+html.nicoduo-skin-on .icon-toggle,
+html.nicoduo-skin-on [data-toggle="collapse"] {
+  background: rgba(255, 255, 255, 0.2) !important;
+  color: #ffffff !important;
+  border-radius: 12px !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 6px 10px !important;
+}
+
+/* Back-to-lesson link (< Hallo!) */
+html.nicoduo-skin-on main a[href*="/l-"] {
+  color: #1899d6 !important;
+  font-weight: 800 !important;
+}
+
+/* 4. Video & Media Lesson Player (Duolingo-style media card) */
+html.nicoduo-skin-on video,
+html.nicoduo-skin-on [data-testid="poster-container"],
+html.nicoduo-skin-on .video-js,
+html.nicoduo-skin-on .vjs-tech {
+  border-radius: 22px !important;
+  overflow: hidden !important;
+}
+
+html.nicoduo-skin-on [data-testid="poster-container"] {
+  border: 2px solid #e5e5e5 !important;
+  box-shadow: 0 6px 0 #e5e5e5 !important;
+  background: #141923 !important;
+}
+
+html.nicoduo-skin-on [data-testid="poster-container"] span,
+html.nicoduo-skin-on [data-testid="poster-container"] div {
+  color: #ffffff !important;
+}
+
+/* Script / Transcript / Grammar / Vocab Accordion Cards */
+html.nicoduo-skin-on [data-testid="accordion-container"] {
+  background: #eaf7fe !important;
+  border: 2px solid #bde5fb !important;
+  border-radius: 18px !important;
+  margin: 12px 0 !important;
+  padding: 6px 14px !important;
+  box-shadow: 0 4px 0 #bde5fb !important;
+}
+
+html.nicoduo-skin-on [data-testid="accordion-container"] button,
+html.nicoduo-skin-on [data-testid="accordion-container"] button * {
+  background: transparent !important;
+  color: #1899d6 !important;
+  box-shadow: none !important;
+  font-weight: 900 !important;
+}
+
+/* 5. Real DW Exercise Cards & Options (Duolingo-style tactile exercises) */
+html.nicoduo-skin-on [data-exercise-id] {
+  background: #ffffff !important;
+  border: 2px solid #e5e5e5 !important;
+  border-radius: 22px !important;
+  padding: 14px !important;
+  margin: 14px 0 !important;
+  box-shadow: 0 5px 0 #ececec !important;
+  color: #3c3c3c !important;
+}
+
+/* Exercise question speech bubbles ("Wo ist Nico?", etc.) -> crisp dark ink on warm Duolingo yellow tint */
+html.nicoduo-skin-on [data-exercise-id] .question,
+html.nicoduo-skin-on [data-exercise-id] .question > div {
+  color: #3c3c3c !important;
+  background-color: #fffbeb !important;
+  border-color: #ffc800 !important;
+  font-weight: 900 !important;
+  font-size: 16px !important;
+}
+
+html.nicoduo-skin-on [data-exercise-id] .question svg .pointerBackground {
+  fill: #fffbeb !important;
+}
+
+html.nicoduo-skin-on [data-exercise-id] .question svg .border {
+  stroke: #ffc800 !important;
+}
+
+/* Text / Radio / Checkbox options -> Duolingo 3D cards */
+html.nicoduo-skin-on [data-exercise-answer-id],
+html.nicoduo-skin-on main label:has(input[type="radio"]),
+html.nicoduo-skin-on main label:has(input[type="checkbox"]) {
+  background: #ffffff !important;
+  border: 2px solid #e5e5e5 !important;
+  border-radius: 18px !important;
+  box-shadow: 0 4px 0 #e5e5e5 !important;
+  font-weight: 800 !important;
+  color: #3c3c3c !important;
+  cursor: pointer !important;
+  transition: transform 90ms ease, box-shadow 90ms ease, border-color 140ms ease, background-color 140ms ease !important;
+}
+
+html.nicoduo-skin-on main label:has(input[type="radio"]),
+html.nicoduo-skin-on main label:has(input[type="checkbox"]),
+html.nicoduo-skin-on .answers:not(.image) [data-exercise-answer-id] {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding: 12px 14px !important;
+  margin: 10px 0 !important;
+}
+
+/* Image choice cards (.answers.image) MUST remain block so responsive 16:9 <figure> renders at full width! */
+html.nicoduo-skin-on .answers.image {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+  margin-top: 12px !important;
+}
+
+html.nicoduo-skin-on .answers.image [data-exercise-answer-id] {
+  display: block !important;
+  width: 100% !important;
+  padding: 5px !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+}
+
+html.nicoduo-skin-on .answers.image [data-exercise-answer-id] figure {
+  display: block !important;
+  width: 100% !important;
+  margin: 0 !important;
+  border-radius: 12px !important;
+  overflow: hidden !important;
+}
+
+html.nicoduo-skin-on .answers.image [data-exercise-answer-id] img {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  border-radius: 12px !important;
+}
+
+html.nicoduo-skin-on [data-exercise-answer-id]:active,
+html.nicoduo-skin-on main label:has(input[type="radio"]):active,
+html.nicoduo-skin-on main label:has(input[type="checkbox"]):active {
+  transform: translateY(3px) !important;
+  box-shadow: 0 1px 0 #e5e5e5 !important;
+}
+
+html.nicoduo-skin-on main label:has(input:checked),
+html.nicoduo-skin-on [data-exercise-answer-id][aria-selected="true"],
+html.nicoduo-skin-on [data-exercise-answer-id][aria-checked="true"],
+html.nicoduo-skin-on [data-exercise-answer-id][aria-pressed="true"],
+html.nicoduo-skin-on [data-exercise-answer-id].selected,
+html.nicoduo-skin-on [data-exercise-answer-id].active {
+  background: #eaf7fe !important;
+  border-color: #1cb0f6 !important;
+  box-shadow: 0 4px 0 #1cb0f6 !important;
+  color: #1899d6 !important;
+}
+
+/* Cloze fill-in inputs */
+html.nicoduo-skin-on main input[type="text"],
+html.nicoduo-skin-on main input[type="search"],
+html.nicoduo-skin-on main textarea,
+html.nicoduo-skin-on main select {
+  border: 2px solid #dcdcdc !important;
+  border-radius: 14px !important;
+  padding: 8px 12px !important;
+  background: #f9fafb !important;
+  font-family: 'Nunito', 'Noto Sans SC', sans-serif !important;
+  font-weight: 800 !important;
+  color: #3c3c3c !important;
+  outline: none !important;
+}
+
+html.nicoduo-skin-on main input[type="text"]:focus,
+html.nicoduo-skin-on main select:focus {
+  border-color: #1cb0f6 !important;
+  background: #ffffff !important;
+  box-shadow: 0 0 0 3px rgba(28, 176, 246, 0.16) !important;
+}
+
+/* 6. Duolingo 3D Tactile Buttons */
+html.nicoduo-skin-on main button {
+  font-family: 'Nunito', 'Noto Sans SC', sans-serif !important;
+  font-weight: 900 !important;
+  border-radius: 16px !important;
+  transition: transform 90ms ease, box-shadow 90ms ease !important;
+}
+
+html.nicoduo-skin-on [data-testid="nextExerciseButton"],
+html.nicoduo-skin-on main button[type="submit"],
+html.nicoduo-skin-on main a[href*="/e-"].nicoduo-primary-cta {
+  background: #58cc02 !important;
+  color: #ffffff !important;
+  border: none !important;
+  box-shadow: 0 4px 0 #46a302 !important;
+  padding: 13px 20px !important;
+  font-size: 15px !important;
+  border-radius: 18px !important;
+  text-decoration: none !important;
+}
+
+html.nicoduo-skin-on [data-testid="nextExerciseButton"] *,
+html.nicoduo-skin-on main a[href*="/e-"].nicoduo-primary-cta * {
+  color: #ffffff !important;
+}
+
+html.nicoduo-skin-on [data-testid="nextExerciseButton"]:active,
+html.nicoduo-skin-on main button[type="submit"]:active {
+  transform: translateY(3px) !important;
+  box-shadow: 0 1px 0 #46a302 !important;
+}
+
+/* Floating XP toast inside DW frame */
+#nicoduo-xp-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%) translateY(20px);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 10000;
+  background: #58cc02;
+  color: #ffffff;
+  font-family: 'Nunito', 'Noto Sans SC', sans-serif;
+  font-weight: 900;
+  font-size: 14px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  box-shadow: 0 6px 20px rgba(88, 204, 2, 0.35), 0 4px 0 #46a302;
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+#nicoduo-xp-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}

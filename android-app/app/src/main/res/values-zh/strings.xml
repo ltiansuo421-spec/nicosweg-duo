@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NicoDuo 德语</string>
+    <string name="widget_name">NicoDuo 连胜提醒小组件</string>
+    <string name="widget_description">展示 DW Learn German 德语每日连胜火焰、今日 XP 进度与断签提醒，点击一键续学。</string>
+</resources>

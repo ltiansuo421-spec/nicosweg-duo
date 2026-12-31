@@ -1,13 +1,8 @@
 import type { AppLocale, UserProgressState } from '../types/learning';
 import { evaluateStreakOnAppOpen, getLocalDateKey } from './streak';
-import { DW_HOME_PATH } from './dwApi';
-import {
-  detectInitialLocale,
-  getDefaultHomeTitle,
-  getDefaultLessonTitle,
-} from './i18n';
+import { detectInitialLocale } from './i18n';
 
-const STORAGE_KEY = 'nicoduo_dw_wrapper_v2';
+const STORAGE_KEY = 'nicoduo_pure_v3';
 
 export function createInitialProgress(
   now: Date = new Date(),
@@ -24,7 +19,6 @@ export function createInitialProgress(
     locale,
     activeLevel: 'A1',
     activeCoursePath: '/en/nicos-weg/c-36519789',
-    skinEnabled: true,
     xp: 140,
     dailyXp: 0,
     dailyGoalXp: 30,
@@ -40,14 +34,8 @@ export function createInitialProgress(
     completedLessonIds: [],
     mistakesCount: 0,
     lastDwPath: '/en/hallo/l-37250531',
-    lastDwTitle: getDefaultLessonTitle(locale),
-    recentHistory: [
-      {
-        path: DW_HOME_PATH,
-        title: getDefaultHomeTitle(locale),
-        visitedAt: now.getTime(),
-      },
-    ],
+    lastDwTitle: 'Hallo!',
+    savedVocab: [],
     reminder: {
       enabled: true,
       hour: 20,
@@ -78,7 +66,10 @@ export function loadProgress(): UserProgressState {
     }
     const parsed = JSON.parse(raw) as Partial<UserProgressState>;
     const resolvedLocale: AppLocale =
-      forcedLocale ?? (parsed.locale === 'en' || parsed.locale === 'zh' ? parsed.locale : detectInitialLocale());
+      forcedLocale ??
+      (parsed.locale === 'en' || parsed.locale === 'zh'
+        ? parsed.locale
+        : detectInitialLocale());
     const defaults = createInitialProgress(new Date(), resolvedLocale);
     const merged: UserProgressState = {
       ...defaults,
@@ -105,27 +96,29 @@ export function saveProgress(state: UserProgressState): void {
 }
 
 export function syncToNativeAndroidWidget(state: UserProgressState): void {
-  const cap = (window as unknown as {
-    Capacitor?: {
-      Plugins?: {
-        StreakWidgetBridge?: {
-          updateStreakWidget: (payload: Record<string, unknown>) => Promise<void>;
-        };
-      };
-    };
-  }).Capacitor;
+  const payload = {
+    streakCount: state.streakCount,
+    completedToday: state.lastCompletedDate === getLocalDateKey(),
+    dailyXp: state.dailyXp,
+    dailyGoalXp: state.dailyGoalXp,
+    reminderHour: state.reminder.hour,
+    reminderMinute: state.reminder.minute,
+    freezeActive: Boolean(state.freezeActiveDate),
+    lastDwPath: state.lastDwPath,
+    locale: state.locale,
+  };
 
-  if (cap?.Plugins?.StreakWidgetBridge) {
-    void cap.Plugins.StreakWidgetBridge.updateStreakWidget({
-      streakCount: state.streakCount,
-      completedToday: state.lastCompletedDate === getLocalDateKey(),
-      dailyXp: state.dailyXp,
-      dailyGoalXp: state.dailyGoalXp,
-      reminderHour: state.reminder.hour,
-      reminderMinute: state.reminder.minute,
-      freezeActive: Boolean(state.freezeActiveDate),
-      lastDwPath: state.lastDwPath,
-      locale: state.locale,
-    });
+  const nativeDw = (window as unknown as {
+    NicoDuoNativeDw?: {
+      syncStreak?: (payloadJson: string) => void;
+    };
+  }).NicoDuoNativeDw;
+
+  if (nativeDw?.syncStreak) {
+    try {
+      nativeDw.syncStreak(JSON.stringify(payload));
+    } catch {
+      // Ignore bridge errors
+    }
   }
 }

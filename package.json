@@ -1,7 +1,7 @@
 {
   "name": "nicosweg-duo",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Duolingo-style mobile German learning app built around DW Learn German (Nicos Weg) with Streak Reminder Widgets",
   "type": "module",
   "scripts": {
@@ -13,6 +13,7 @@
     "cap:sync": "npm run build && npx cap sync android"
   },
   "dependencies": {
+    "hls.js": "^1.7.5",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
